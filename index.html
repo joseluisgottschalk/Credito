@@ -435,13 +435,13 @@ function showOrders(L){
  ORDS.sort((a,b)=>sk(a)-sk(b)||cmpPed(a,b));
  const vk=PM.val,mk=PM.nome;
  const rows=[...G.values()].map(q=>({...q,e:ev(q.c)})).sort((a,b)=>a.e.sc-b.e.sc),mis=[...miss.values()].sort((a,b)=>b.v-a.v||b.n-a.n);
- const tv=ORDS.reduce((a,o)=>a+o.val,0),rv=rows.filter(r=>r.e.sc<50).reduce((a,r)=>a+r.v,0);
+ const tv=ORDS.filter(o=>o.fat==='N').reduce((a,o)=>a+o.val,0),rv=rows.filter(r=>r.e.sc<50).reduce((a,r)=>a+r.v,0);
  LASTMIS=mis;const prev=cur;SEL=rows.map(r=>r.c.c);cur=SEL.includes(prev)?prev:(SEL[0]||null);
  const falta=[['val','valor do pedido'],['cond','condição de pagamento'],['ped','pedido'],['uf','UF'],['tf','Total_faturamento']].filter(([f])=>!PM[f]).map(x=>x[1]);
  if(falta.length)$('#pmap').open=true;
  const campo=(f,l)=>l+': '+(PM[f]?'<b>'+esc(PM[f])+'</b>':'<span class="neg">não identificado</span>');
  say('<b>'+ORDS.length.toLocaleString('pt-BR')+'</b> pedido(s) lidos. '+[['cli','cliente'],['ped','pedido'],['val','valor'],['cond','condição de pagamento'],['uf','UF'],['tf','faturamento']].map(([f,l])=>campo(f,l)).join('; ')+'. '+rows.length+' cliente(s) avaliado(s), '+mis.length+' sem histórico na base.'+(sem?' '+sem+' pedido(s) sem código de cliente (ignorados).':'')+(dup?' '+dup+' linha(s) repetida(s) do mesmo pedido (usei a primeira).':'')+(falta.length?' <span class="neg">Não identifiquei: '+falta.join(', ')+'.</span> Escolha o campo certo em “Campos do pedido” (já aberto abaixo). Campos recebidos: '+keys.map(esc).join(', ')+'.':''));
- let h=`<div class="kpis" style="margin-top:14px"><div class="k"><span>Pedidos</span><strong>${ORDS.length.toLocaleString('pt-BR')}</strong></div><div class="k"><span>Clientes avaliados</span><strong>${rows.length}</strong></div>${vk?`<div class="k"><span>Valor dos pedidos</span><strong>${brl(tv)}</strong></div><div class="k"><span>Em clientes de risco (nota abaixo de 50)</span><strong class="${rv?'neg':''}">${brl(rv)}</strong></div>`:''}<div class="k"><span>Sem histórico na base</span><strong>${mis.length}</strong></div></div><div id="pedo"></div>`;
+ let h=`<div class="kpis" style="margin-top:14px"><div class="k"><span>Pedidos</span><strong>${ORDS.length.toLocaleString('pt-BR')}</strong></div><div class="k"><span>Clientes avaliados</span><strong>${rows.length}</strong></div>${vk?`<div class="k"><span>Valor dos pedidos (somente Fat. N)</span><strong>${brl(tv)}</strong></div><div class="k"><span>Em clientes de risco (nota abaixo de 50)</span><strong class="${rv?'neg':''}">${brl(rv)}</strong></div>`:''}<div class="k"><span>Sem histórico na base</span><strong>${mis.length}</strong></div></div><div id="pedo"></div>`;
 
  if(mis.length){const hc=mis.some(m=>m.cnpj),he=mis.some(m=>ECO[m.t]),hs=mis.some(m=>ECO[m.t]&&ECO[m.t].sit);
   const cols=['Código'].concat(mk?['Nome']:[]).concat(hc?['CNPJ']:[]).concat(['Pedidos']).concat(vk?['Valor']:[]).concat(he?['Fundação','Tempo de atividade']:[]).concat(hs?['Situação']:[]);
