@@ -62,7 +62,7 @@ td.obs{white-space:normal;min-width:140px;max-width:240px;text-align:left}
 <div style="margin-top:10px;display:grid;gap:8px">
 <div class="row" style="align-items:center"><span style="flex:0 0 150px">Base financeira</span><input type="text" id="n8u" placeholder="Webhook n8n, ex.: http://localhost:5678/webhook/..." style="flex:1 1 300px;width:auto"><select id="n8m" title="Método HTTP do webhook"><option>GET</option><option>POST</option></select></div>
 <div class="row" style="align-items:center"><span style="flex:0 0 150px">Pedidos</span><input type="text" id="pdu" placeholder="Webhook n8n que consulta os pedidos" style="flex:1 1 300px;width:auto"><select id="pdm" title="Método HTTP do webhook"><option>GET</option><option>POST</option></select></div>
-<div class="row" style="align-items:center"><span style="flex:0 0 150px">Aprovação de pedidos</span><input type="text" id="apu" placeholder="Opcional. Webhook n8n (POST) que grava a decisão no banco: Aprovar = 19, Reprovar = 06" style="flex:1 1 300px;width:auto"></div>
+<div class="row" style="align-items:center"><span style="flex:0 0 150px">Aprovação de pedidos</span><input type="text" id="apu" placeholder="Opcional. Webhook n8n (GET) que grava a decisão no banco: Aprovar = 19, Reprovar = 06" style="flex:1 1 300px;width:auto"></div>
 <div class="row" style="align-items:center"><span style="flex:0 0 150px">Data de fundação</span><input type="text" id="ecu" placeholder="Opcional. Em branco: consulta direta na Receita (BrasilAPI) pelo CNPJ do pedido" style="flex:1 1 300px;width:auto"></div>
 <div class="sub">Em outra estação da rede, o endereço <b>localhost</b> é trocado automaticamente pelo endereço do servidor que hospeda esta página.</div>
 <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="auto"> Atualizar tudo ao abrir a página</label>
@@ -378,8 +378,8 @@ function afterDec(){decSave();renderPed();if(cur&&byCode[cur]&&$('#det'))detail(
 async function apPost(u,body){
  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),30000);
  try{let r;
-  try{r=await fetch(u,{method:'POST',signal:ctl.signal,cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
-  catch(x){throw new Error(x.name==='AbortError'?'tempo esgotado (30 s) esperando o n8n.':'não consegui falar com o n8n (confira a URL, se o workflow está ativo e o CORS do Webhook).')}
+  try{const q=new URLSearchParams();Object.entries(body).forEach(([k,v])=>{if(v!=null&&v!=='')q.set(k,v)});r=await fetch(u+(u.includes('?')?'&':'?')+q.toString(),{method:'GET',signal:ctl.signal,cache:'no-store'})}
+  catch(x){throw new Error(x.name==='AbortError'?'tempo esgotado (30 s) esperando o n8n.':'não consegui falar com o n8n. Confira: 1) o workflow “Dashboard - Aprovação de pedido” está ATIVO (não só em teste); 2) o endereço do campo “Aprovação de pedidos”; 3) o nó Webhook com Allowed Origins = *.')}
   const t=await r.text();let j=null;try{j=JSON.parse(t)}catch(x){}
   if(Array.isArray(j))j=j[0];
   if(!r.ok||!j||j.ok!==true)throw new Error((j&&(j.erro||j.error||j.message))||('o n8n respondeu '+r.status+(j?'':' sem JSON válido')+'.'));
