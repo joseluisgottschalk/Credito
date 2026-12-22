@@ -367,10 +367,12 @@ const fmtCnpj=d=>d&&d.length===14?`${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8
 const cmpPed=(a,b)=>String(a.ped).localeCompare(String(b.ped),'pt-BR',{numeric:true});
 function cliName(o){if(o.nome)return o.nome;const c=o.ent?byCode[o.ent]:null;if(c){if(c.rede){const s=c.L.find(x=>strip(x.c)===strip(o.cod));return s?s.n:c.n}return c.n}return o.cod}
 const dtStr=o=>o.dt!=null?fd(o.dt):(o.dts||'');
-function decBtns(o){const s=DEC[o.id],i=esc(o.id);
- return `<button class="dec ${s==='A'?'on-a':s?'off':''}" data-d="A" data-o="${i}" title="${s==='A'?'Pedido já aprovado':'Aprovar pedido'}">${s==='A'?'✔ Aprovado':'Aprovar'}</button><button class="dec ${s==='R'?'on-r':s?'off':''}" data-d="R" data-o="${i}" title="${s==='R'?'Pedido já reprovado':'Reprovar pedido'}">${s==='R'?'✖ Reprovado':'Reprovar'}</button>`}
+function decBtns(o){const s=DEC[o.id],i=esc(o.id),pend=s&&apUrl()&&SYNC[o.id]!==s;
+ return `<button class="dec ${s==='A'?'on-a':s?'off':''}" data-d="A" data-o="${i}" title="${s==='A'?'Pedido já aprovado':'Aprovar pedido'}">${s==='A'?'✔ Aprovado':'Aprovar'}</button><button class="dec ${s==='R'?'on-r':s?'off':''}" data-d="R" data-o="${i}" title="${s==='R'?'Pedido já reprovado':'Reprovar pedido'}">${s==='R'?'✖ Reprovado':'Reprovar'}</button>${pend?'<span class="dst r">⚠ não gravado no banco</span>':''}`}
 function decSave(){try{localStorage.setItem('aval-ped-dec',JSON.stringify(DEC))}catch(x){}}
-const AP_C={A:'19',R:'06'},SYNCING={};
+const AP_C={A:'19',R:'06'},SYNCING={};let SYNC={};try{SYNC=JSON.parse(localStorage.getItem('aval-ped-sync')||'{}')||{}}catch(x){}
+const syncSave=()=>{try{localStorage.setItem('aval-ped-sync',JSON.stringify(SYNC))}catch(x){}};
+const apBody=(o,s)=>({pedido:o.ped,empresa:o.emp||null,decisao:s==='A'?'APROVADO':'REPROVADO',controle:AP_C[s],cliente:o.cod});
 function apUrl(){const u=($('#apu').value||'').trim();return /^https?:\/\//i.test(u)?u:''}
 function afterDec(){decSave();renderPed();if(cur&&byCode[cur]&&$('#det'))detail(byCode[cur])}
 async function apPost(u,body){
@@ -388,13 +390,13 @@ async function setDec(id,s){
  const o0=ORDS.find(x=>x.id===id),nm=s=>s==='A'?'aprovado':'reprovado';
  if(DEC[id]===s){say('Pedido '+esc(o0?o0.ped:'')+' já está '+nm(s)+'. Nada a fazer.');return}
  if(DEC[id]&&!confirm('O pedido '+(o0?o0.ped:'')+' já está '+nm(DEC[id])+'. Deseja alterar para '+nm(s)+'?'))return;
- if(!u){DEC[id]=s;afterDec();return}
+ if(!u){DEC[id]=s;afterDec();say('<span class="neg">Atenção: o campo “Aprovação de pedidos” (em Configurar endereços) está vazio. A decisão ficou só neste navegador e <b>não foi gravada no banco</b>.</span>');return}
  const o=ORDS.find(x=>x.id===id);
  if(!o||!o.ped){say('<span class="neg">Este pedido não tem número; não dá para gravar no banco.</span>');return}
   if(SYNCING[id])return;
  SYNCING[id]=1;say('Gravando pedido '+esc(o.ped)+' no banco…');
- try{const j=await apPost(u,{pedido:o.ped,empresa:o.emp||null,decisao:s==='A'?'APROVADO':'REPROVADO',controle:AP_C[s],cliente:o.cod});
-  DEC[id]=s;afterDec();
+ try{const j=await apPost(u,apBody(o,s));
+  DEC[id]=s;SYNC[id]=s;syncSave();afterDec();
   say('<span class="pos">Pedido '+esc(o.ped)+' gravado como '+(s==='A'?'aprovado':'reprovado')+' (controle '+AP_C[s]+')</span>'+(j.fapedido!=null?' · fapedido: '+esc(j.fapedido)+' · faitempe: '+esc(j.faitempe):'')+'.')}
  catch(x){say('<span class="neg">Não gravei o pedido '+esc(o.ped)+' no banco: '+esc(x.message)+' A decisão não foi aplicada.</span>')}
  finally{delete SYNCING[id]}}
@@ -496,7 +498,19 @@ function buildPdf(o){
  let out='%PDF-1.4\n',offs=[];for(let i=1;i<objs.length;i++){offs[i]=out.length;out+=`${i} 0 obj\n${objs[i]}\nendobj\n`}
  const xr=out.length;out+=`xref\n0 ${objs.length}\n0000000000 65535 f \n`+offs.slice(1).map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`;
  return Uint8Array.from(out,c=>c.charCodeAt(0))}
-function exportPdf(){
+async function exportPdf(){
+ const u=apUrl(),say=t=>{$('#pdst').innerHTML=t};
+ if(u){const P=ORDS.filter(o=>DEC[o.id]&&SYNC[o.id]!==DEC[o.id]);
+  if(P.length){let ok=0;const bad=[];
+   for(const o of P){say('Gravando no banco: '+(ok+bad.length+1)+' de '+P.length+'…');
+    if(!o.ped){bad.push('pedido sem número');continue}
+    try{await apPost(u,apBody(o,DEC[o.id]));SYNC[o.id]=DEC[o.id];ok++;syncSave()}catch(x){bad.push(o.ped+': '+x.message)}}
+   renderPed();
+   if(bad.length){say('<span class="neg">Não consegui gravar '+bad.length+' pedido(s) no banco: '+esc(bad.slice(0,3).join(' | '))+'</span>');
+    if(!confirm('Não consegui gravar '+bad.length+' pedido(s) no banco. Gerar o PDF mesmo assim?'))return}}}
+ else if(ORDS.some(o=>DEC[o.id]))say('<span class="neg">Atenção: o campo “Aprovação de pedidos” está vazio, então nada foi gravado no banco.</span>');
+ exportPdf0()}
+function exportPdf0(){
  const say=t=>{$('#pdst').innerHTML=t},A=ORDS.filter(o=>DEC[o.id]==='A').sort(cmpPed);
  if(!A.length){say('<span class="neg">Nenhum pedido aprovado para exportar.</span>');return}
  const now=new Date(),mm=v=>v*72/25.4,tot=A.reduce((a,o)=>a+o.val,0),p2=n=>String(n).padStart(2,'0');
