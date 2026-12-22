@@ -412,7 +412,7 @@ function renderPed(){
  const cnt={A:0,R:0,P:0};ORDS.forEach(o=>cnt[DEC[o.id]||'P']++);
  const vis=ORDS.filter(o=>FILT==='todos'||(FILT==='P'?!DEC[o.id]:DEC[o.id]===FILT));
  const fb=(k,l,n)=>`<button data-f="${k}" class="${FILT===k?'on':''}">${l} (${n})</button>`;
- let h=`<div class="card"><h2>Pedidos para liberação</h2><div class="flt">${fb('todos','Todos',ORDS.length)}${fb('P','Pendentes',cnt.P)}${fb('A','Aprovados',cnt.A)}${fb('R','Reprovados',cnt.R)}<span style="flex:1"></span><button class="p" id="pdf" ${cnt.A?'':'disabled'}>Exportar aprovados (PDF)</button><button id="decclr" ${cnt.A+cnt.R?'':'disabled'}>Limpar decisões</button></div>`;
+ let h=`<div class="card"><h2>Pedidos para liberação</h2><div class="flt">${fb('todos','Todos',ORDS.length)}${fb('P','Pendentes',cnt.P)}${fb('A','Aprovados',cnt.A)}${fb('R','Reprovados',cnt.R)}<span style="flex:1"></span><button class="p" id="pdf" ${cnt.A?'':'disabled'}>Exportar aprovados (PDF)</button><button id="decclr" ${cnt.A+cnt.R?'':'disabled'}>Limpar decisões</button></div>${apBanner()}`;
  h+=`<div class="tw"><table class="pt"><thead><tr>${['Pedido','Decisão','Data','Cliente','Valor','Condição de pagamento','Fat.','Nota','Classe','Vencido','Parecer','Observação'].map((x,i)=>`<th style="cursor:default" class="${i==3||i==0?'l':''}${i==1?' dc':''}">${x}</th>`).join('')}</tr></thead><tbody>`;
  vis.forEach(o=>{const ent=o.ent?byCode[o.ent]:null,e=ent?ev(ent):null,z=e?RISK(e):null;
   let sub=ent?(ent.rede?'Rede de lojas · loja '+o.cod:o.cod):o.cod;
@@ -456,6 +456,7 @@ function showOrders(L){
 function pedClick(e){
  const t=e.target;if(!t||!t.closest)return;
  const b=t.closest('button[data-d]');if(b){setDec(b.dataset.o,b.dataset.d);return}
+ if(t.closest('#apsync')){apSyncPending();return}
  const f=t.closest('[data-f]');if(f&&t.closest('#ped')){FILT=f.dataset.f;renderPed();return}
  if(t.closest('#pdf')){exportPdf();return}
  if(t.closest('#decclr')){if(confirm('Limpar todas as decisões (aprovado/reprovado) salvas neste navegador?')){DEC={};decSave();renderPed();if(cur&&byCode[cur]&&$('#det'))detail(byCode[cur])}return}
@@ -498,16 +499,23 @@ function buildPdf(o){
  let out='%PDF-1.4\n',offs=[];for(let i=1;i<objs.length;i++){offs[i]=out.length;out+=`${i} 0 obj\n${objs[i]}\nendobj\n`}
  const xr=out.length;out+=`xref\n0 ${objs.length}\n0000000000 65535 f \n`+offs.slice(1).map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`;
  return Uint8Array.from(out,c=>c.charCodeAt(0))}
+function apBanner(){const u=apUrl();
+ if(!u)return '<div class="sub neg" style="margin:8px 0">Gravação no banco DESLIGADA: o campo “Aprovação de pedidos” (Configurar endereços) está vazio. As decisões ficam só neste navegador.</div>';
+ const pend=ORDS.filter(o=>DEC[o.id]&&SYNC[o.id]!==DEC[o.id]).length;
+ return '<div class="sub" style="margin:8px 0">Gravação no banco ligada (Aprovar = controle 19, Reprovar = 06) · '+esc(u)+(pend?' · <b class="neg">'+pend+' decisão(ões) ainda não gravada(s)</b> <button id="apsync" class="dec">Gravar agora</button>':' · tudo gravado')+'</div>'}
+async function apSyncPending(){
+ const u=apUrl(),say=t=>{$('#pdst').innerHTML=t};if(!u)return{ok:0,bad:[]};
+ const P=ORDS.filter(o=>DEC[o.id]&&SYNC[o.id]!==DEC[o.id]);let ok=0;const bad=[];
+ for(const o of P){say('Gravando no banco: '+(ok+bad.length+1)+' de '+P.length+'…');
+  if(!o.ped){bad.push('pedido sem número');continue}
+  try{await apPost(u,apBody(o,DEC[o.id]));SYNC[o.id]=DEC[o.id];ok++;syncSave()}catch(x){bad.push(o.ped+': '+x.message)}}
+ renderPed();
+ say(bad.length?'<span class="neg">Não consegui gravar '+bad.length+' pedido(s) no banco: '+esc(bad.slice(0,3).join(' | '))+'</span>':(ok?'<span class="pos">'+ok+' decisão(ões) gravada(s) no banco.</span>':''));
+ return{ok,bad}}
 async function exportPdf(){
- const u=apUrl(),say=t=>{$('#pdst').innerHTML=t};
- if(u){const P=ORDS.filter(o=>DEC[o.id]&&SYNC[o.id]!==DEC[o.id]);
-  if(P.length){let ok=0;const bad=[];
-   for(const o of P){say('Gravando no banco: '+(ok+bad.length+1)+' de '+P.length+'…');
-    if(!o.ped){bad.push('pedido sem número');continue}
-    try{await apPost(u,apBody(o,DEC[o.id]));SYNC[o.id]=DEC[o.id];ok++;syncSave()}catch(x){bad.push(o.ped+': '+x.message)}}
-   renderPed();
-   if(bad.length){say('<span class="neg">Não consegui gravar '+bad.length+' pedido(s) no banco: '+esc(bad.slice(0,3).join(' | '))+'</span>');
-    if(!confirm('Não consegui gravar '+bad.length+' pedido(s) no banco. Gerar o PDF mesmo assim?'))return}}}
+ const say=t=>{$('#pdst').innerHTML=t};
+ if(apUrl()){const r=await apSyncPending();
+  if(r.bad.length&&!confirm('Não consegui gravar '+r.bad.length+' pedido(s) no banco. Gerar o PDF mesmo assim?'))return}
  else if(ORDS.some(o=>DEC[o.id]))say('<span class="neg">Atenção: o campo “Aprovação de pedidos” está vazio, então nada foi gravado no banco.</span>');
  exportPdf0()}
 function exportPdf0(){
@@ -528,7 +536,9 @@ const PED_URL='http://localhost:5678/webhook/857f70d1-5118-4a66-9945-5e4b7b080aa
 $('#pdu').value=adapt(PED_URL);
 try{$('#pdu').value=adapt(localStorage.getItem('aval-ped-url2')||PED_URL);$('#pdm').value=localStorage.getItem('aval-ped-m')||'GET'}catch(x){}
 try{$('#ecu').value=adapt(localStorage.getItem('aval-eco-url')||'')}catch(x){}
-try{$('#apu').value=adapt(localStorage.getItem('aval-ap-url')||'')}catch(x){}
+const AP_URL='http://localhost:5678/webhook/aprovacao-pedido';
+$('#apu').value=adapt(AP_URL);
+try{const sv=localStorage.getItem('aval-ap-url');if(sv!==null&&sv!=='')$('#apu').value=adapt(sv)}catch(x){}
 $('#apu').onchange=()=>{try{localStorage.setItem('aval-ap-url',$('#apu').value.trim())}catch(x){}};
 $('#pdb').onclick=async()=>{
  const u=$('#pdu').value.trim(),m=$('#pdm').value||'GET',b=$('#pdb'),say=t=>{$('#pdst').innerHTML=t};
